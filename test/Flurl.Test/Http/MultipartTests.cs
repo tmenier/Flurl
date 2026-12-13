@@ -74,5 +74,28 @@ namespace Flurl.Test.Http
 			Assert.Throws<ArgumentException>(() => content.AddString(null, "hello!"));
 			Assert.Throws<ArgumentException>(() => content.AddFile("  ", "path"));
 		}
+
+		[Test] // #863
+		public async Task add_json_uses_client_level_json_serializer_settings() {
+			// a host no other test uses, so the client-level settings here can't leak into parallel tests
+			FlurlHttp.ConfigureClientForUrl("https://multipart-863.test")
+				.WithSettings(s => s.JsonSerializer = new DefaultJsonSerializer(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+			try {
+				CapturedMultipartContent captured = null;
+				using var test = new HttpTest();
+				await "https://multipart-863.test".PostMultipartAsync(mp => {
+					captured = mp;
+					mp.AddJson("meta", new { foo = "bar" });
+				});
+
+				var part = (CapturedJsonContent)captured.Parts.Single(p => p.Headers.ContentDisposition.Name == "meta");
+				// indenting puts a space after the colon: proof the configured serializer was used, not the default
+				StringAssert.Contains("\"foo\": \"bar\"", part.Content);
+			}
+			finally {
+				FlurlHttp.Clients.Clear();
+				FlurlHttp.Clients.WithDefaults(b => b.Settings.ResetDefaults());
+			}
+		}
 	}
 }
