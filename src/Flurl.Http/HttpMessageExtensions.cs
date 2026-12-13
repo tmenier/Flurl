@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using Flurl.Http.Content;
@@ -35,43 +36,42 @@ namespace Flurl.Http
 			new HttpMessage(response).SetHeader(name, value, createContentIfNecessary);
 		}
 
-		private static void SetHeader(this HttpMessage msg, string name, object value, bool createContentIfNecessary) {
-			switch (name.ToLower()) {
-				// https://docs.microsoft.com/en-us/dotnet/api/system.net.http.headers.httpcontentheaders
-				case "allow":
-				case "content-disposition":
-				case "content-encoding":
-				case "content-language":
-				case "content-length":
-				case "content-location":
-				case "content-md5":
-				case "content-range":
-				case "content-type":
-				case "expires":
-				case "last-modified":
-					// it's a content-level header
-					if (msg.Content != null) {
-						msg.Content.Headers.Remove(name);
-					}
-					else if (createContentIfNecessary && value != null) {
-						msg.Content = new CapturedStringContent("");
-						msg.Content.Headers.Clear();
-					}
-					else {
-						break;
-					}
+		// https://docs.microsoft.com/en-us/dotnet/api/system.net.http.headers.httpcontentheaders
+		private static readonly string[] ContentLevelHeaderNames = {
+			"allow", "content-disposition", "content-encoding", "content-language", "content-length",
+			"content-location", "content-md5", "content-range", "content-type", "expires", "last-modified"
+		};
 
-					if (value != null)
-						msg.Content.Headers.TryAddWithoutValidation(name, new[] { value.ToInvariantString() });
-					break;
-				default:
-					// it's a request/response-level header
-					if (!name.OrdinalEquals("Set-Cookie", true)) // multiple set-cookie headers are allowed
-						msg.Headers.Remove(name);
-					if (value != null)
-						msg.Headers.TryAddWithoutValidation(name, new[] { value.ToInvariantString() });
-					break;
+		/// <summary>
+		/// Returns true if the given header name belongs at content level rather than request/response level.
+		/// </summary>
+		internal static bool IsContentLevelHeader(string name) =>
+			ContentLevelHeaderNames.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+		private static void SetHeader(this HttpMessage msg, string name, object value, bool createContentIfNecessary) {
+			if (IsContentLevelHeader(name)) {
+				// it's a content-level header
+				if (msg.Content != null) {
+					msg.Content.Headers.Remove(name);
+				}
+				else if (createContentIfNecessary && value != null) {
+					msg.Content = new CapturedStringContent("");
+					msg.Content.Headers.Clear();
+				}
+				else {
+					return;
+				}
+
+				if (value != null)
+					msg.Content.Headers.TryAddWithoutValidation(name, new[] { value.ToInvariantString() });
+				return;
 			}
+
+			// it's a request/response-level header
+			if (!name.OrdinalEquals("Set-Cookie", true)) // multiple set-cookie headers are allowed
+				msg.Headers.Remove(name);
+			if (value != null)
+				msg.Headers.TryAddWithoutValidation(name, new[] { value.ToInvariantString() });
 		}
 
 		/// <summary>

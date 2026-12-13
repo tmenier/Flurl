@@ -57,6 +57,19 @@ namespace Flurl.Test.Http
 				.Times(1);
 		}
 
+		[Test] // #868
+		public async Task does_not_duplicate_custom_content_headers_at_request_level() {
+			var content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+			content.Headers.Add("X-Content-Foo", "Bar");
+
+			await "http://some-api.com".PostAsync(content);
+
+			var reqMsg = HttpTest.CallLog[0].HttpRequestMessage;
+			Assert.AreEqual(new[] { "Bar" }, reqMsg.Content.Headers.GetValues("X-Content-Foo"));
+			Assert.IsFalse(reqMsg.Headers.Contains("X-Content-Foo"),
+				"a custom header set on the HttpContent must not also be sent at request level");
+		}
+
 		[Test]
 		public async Task can_receive_json() {
 			HttpTest.RespondWithJson(new TestData { id = 1, name = "Frank" });
