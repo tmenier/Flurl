@@ -194,8 +194,15 @@ namespace Flurl.Http
 			FlurlRequest.SyncHeaders(this, req);
 
 			// copy headers from FlurlRequest to HttpRequestMessage
-			foreach (var header in req.Headers)
-				reqMsg.SetHeader(header.Name, header.Value.Trim(), false);
+			foreach (var header in req.Headers) {
+				// A custom name that already exists on the HttpContent came from the content itself -
+				// this method mirrors content headers into the request for inspection - and re-sending
+				// it at request level would put it on the wire twice. Content-level names are exempt:
+				// SetHeader routes them onto the content, where the request-level value wins. (#868)
+				var fromContent = reqMsg.Content?.Headers.Contains(header.Name) == true && !HttpMessageExtensions.IsContentLevelHeader(header.Name);
+				if (!fromContent)
+					reqMsg.SetHeader(header.Name, header.Value.Trim(), false);
+			}
 
 			if (reqMsg.Content == null)
 				return;
